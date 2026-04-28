@@ -1,9 +1,12 @@
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Windows.Threading;
 using System.Windows.Data;
 using BiteEdit.App.Commands;
 using BiteEdit.Core.Processes;
 using BiteEdit.Core.Scans;
+using BiteEdit.Core.Watches;
 
 namespace BiteEdit.App.ViewModels;
 
@@ -13,8 +16,13 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     private readonly ProcessService _processService;
     private readonly ScanSession _scanSession;
+    private readonly WatchList _watchList;
+    private readonly DispatcherTimer _watchPollingTimer;
     private ProcessMetadata? _selectedProcess;
     private ProcessAttachment? _attachment;
+    private ScanResult? _selectedScanResult;
+    private WatchEntry? _selectedWatchEntry;
+    private int? _watchTargetProcessId;
     private CancellationTokenSource? _scanCancellationTokenSource;
     private string _searchText = string.Empty;
     private string _scanValueText = "0";
@@ -23,18 +31,28 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private string _scanProgressText = "Attach to a process to scan.";
     private string _statusMessage = "Ready.";
     private bool _progressReportsCandidates;
+    private bool _isPollingWatchList;
     private bool _isBusy;
     private bool _isScanning;
     private int _scanResultCount;
 
     public MainWindowViewModel(
         ProcessService processService,
-        ScanSession scanSession)
+        ScanSession scanSession,
+        WatchList watchList)
     {
         _processService = processService;
         _scanSession = scanSession;
+        _watchList = watchList;
+        _watchPollingTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(250)
+        };
+        _watchPollingTimer.Tick += WatchPollingTimerTick;
         Processes = new ObservableCollection<ProcessMetadata>();
         ScanResults = new ObservableCollection<ScanResult>();
+        WatchEntries = new ObservableCollection<WatchEntry>();
+        WatchEntries.CollectionChanged += WatchEntriesChanged;
         ProcessView = CollectionViewSource.GetDefaultView(Processes);
         ProcessView.Filter = FilterProcess;
 
@@ -44,11 +62,22 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         FirstScanCommand = new AsyncRelayCommand(FirstScanAsync, () => CanStartFirstScan);
         NextScanCommand = new AsyncRelayCommand(NextScanAsync, () => CanStartNextScan);
         StopScanCommand = new RelayCommand(StopScan, () => CanStopScan);
+        AddSelectedScanResultToWatchCommand = new RelayCommand(
+            AddSelectedScanResultToWatch,
+            () => CanAddSelectedScanResultToWatch);
+        RemoveSelectedWatchEntryCommand = new RelayCommand(
+            RemoveSelectedWatchEntry,
+            () => CanRemoveSelectedWatchEntry);
+        RefreshWatchListCommand = new RelayCommand(
+            RefreshWatchListNow,
+            () => CanRefreshWatchList);
     }
 
     public ObservableCollection<ProcessMetadata> Processes { get; }
 
     public ObservableCollection<ScanResult> ScanResults { get; }
+
+    public ObservableCollection<WatchEntry> WatchEntries { get; }
 
     public ICollectionView ProcessView { get; }
 
@@ -70,6 +99,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     public RelayCommand StopScanCommand { get; }
 
+    public RelayCommand AddSelectedScanResultToWatchCommand { get; }
+
+    public RelayCommand RemoveSelectedWatchEntryCommand { get; }
+
+    public RelayCommand RefreshWatchListCommand { get; }
+
     public ProcessMetadata? SelectedProcess
     {
         get => _selectedProcess;
@@ -86,6 +121,30 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     public ProcessMetadata? AttachedProcess => _attachment?.Target;
+
+    public ScanResult? SelectedScanResult
+    {
+        get => _selectedScanResult;
+        set
+        {
+            if (SetProperty(ref _selectedScanResult, value))
+            {
+                RaiseCommandState();
+            }
+        }
+    }
+
+    public WatchEntry? SelectedWatchEntry
+    {
+        get => _selectedWatchEntry;
+        set
+        {
+            if (SetProperty(ref _selectedWatchEntry, value))
+            {
+                RaiseCommandState();
+            }
+        }
+    }
 
     public string SearchText
     {
@@ -204,11 +263,28 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         _scanCancellationTokenSource is not null &&
         !_scanCancellationTokenSource.IsCancellationRequested;
 
+    public bool CanAddSelectedScanResultToWatch =>
+        IsAttached &&
+        SelectedScanResult is not null &&
+        !IsBusy &&
+        !IsScanning;
+
+    public bool CanRemoveSelectedWatchEntry =>
+        SelectedWatchEntry is not null &&
+        !IsScanning;
+
+    public bool CanRefreshWatchList =>
+        IsAttached &&
+        WatchEntries.Count > 0 &&
+        !IsBusy;
+
     public string ProcessCountDisplay => $"{ProcessView.Cast<object>().Count()} processes";
 
     public string ScanResultCountDisplay => ScanResultCount == ScanResults.Count
         ? $"{ScanResultCount:N0} results"
         : $"{ScanResults.Count:N0} of {ScanResultCount:N0} results shown";
+
+    public string WatchCountDisplay => $"{WatchEntries.Count:N0} watched";
 
     public int ScanResultCount
     {
@@ -277,8 +353,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         {
             var process = SelectedProcess;
             var attachment = await Task.Run(() => _processService.AttachForRead(process));
+            ClearWatchEntriesIfTargetChanged(attachment.Target.ProcessId);
             ReplaceAttachment(attachment);
             ClearScanSessionAndResults();
+            StartWatchPollingIfNeeded();
             ScanProgressText = "Ready to scan.";
             StatusMessage = $"Attached read-only to {attachment.Target.DisplayName}.";
         }
@@ -302,6 +380,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         var displayName = _attachment.Target.DisplayName;
         ReplaceAttachment(null);
         ClearScanSessionAndResults();
+        StopWatchPolling();
+        MarkWatchEntriesDetached();
         ScanProgressText = "Attach to a process to scan.";
         StatusMessage = $"Detached from {displayName}.";
     }
@@ -452,7 +532,65 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     {
         _scanCancellationTokenSource?.Cancel();
         _scanCancellationTokenSource = null;
+        StopWatchPolling();
         ReplaceAttachment(null);
+    }
+
+    private void AddSelectedScanResultToWatch()
+    {
+        if (SelectedScanResult is null || _attachment is null)
+        {
+            return;
+        }
+
+        var existingEntry = WatchEntries.FirstOrDefault(entry =>
+            entry.Address == SelectedScanResult.Address &&
+            entry.ValueType == SelectedScanResult.ValueType);
+
+        if (existingEntry is not null)
+        {
+            SelectedWatchEntry = existingEntry;
+            StatusMessage = $"{existingEntry.AddressDisplay} is already watched.";
+            return;
+        }
+
+        _watchTargetProcessId = _attachment.Target.ProcessId;
+        var watchEntry = _watchList.CreateEntry(SelectedScanResult);
+        WatchEntries.Add(watchEntry);
+        SelectedWatchEntry = watchEntry;
+        _watchList.RefreshEntry(_attachment.Handle, watchEntry);
+        StartWatchPollingIfNeeded();
+        StatusMessage = $"Added {watchEntry.AddressDisplay} to the watch list.";
+    }
+
+    private void RemoveSelectedWatchEntry()
+    {
+        if (SelectedWatchEntry is null)
+        {
+            return;
+        }
+
+        var removedEntry = SelectedWatchEntry;
+        var selectedIndex = WatchEntries.IndexOf(removedEntry);
+        WatchEntries.Remove(removedEntry);
+        SelectedWatchEntry = selectedIndex >= 0 && selectedIndex < WatchEntries.Count
+            ? WatchEntries[selectedIndex]
+            : WatchEntries.LastOrDefault();
+        StatusMessage = $"Removed {removedEntry.AddressDisplay} from the watch list.";
+
+        if (WatchEntries.Count == 0)
+        {
+            _watchTargetProcessId = null;
+            StopWatchPolling();
+        }
+    }
+
+    private void RefreshWatchListNow()
+    {
+        if (RefreshWatchList())
+        {
+            StatusMessage = $"Refreshed {WatchEntries.Count:N0} watched addresses.";
+        }
     }
 
     private bool FilterProcess(object item)
@@ -490,11 +628,17 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         FirstScanCommand.RaiseCanExecuteChanged();
         NextScanCommand.RaiseCanExecuteChanged();
         StopScanCommand.RaiseCanExecuteChanged();
+        AddSelectedScanResultToWatchCommand.RaiseCanExecuteChanged();
+        RemoveSelectedWatchEntryCommand.RaiseCanExecuteChanged();
+        RefreshWatchListCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanAttach));
         OnPropertyChanged(nameof(CanDetach));
         OnPropertyChanged(nameof(CanStartFirstScan));
         OnPropertyChanged(nameof(CanStartNextScan));
         OnPropertyChanged(nameof(CanStopScan));
+        OnPropertyChanged(nameof(CanAddSelectedScanResultToWatch));
+        OnPropertyChanged(nameof(CanRemoveSelectedWatchEntry));
+        OnPropertyChanged(nameof(CanRefreshWatchList));
     }
 
     private void UpdateScanProgress(ScanProgress progress)
@@ -527,6 +671,94 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         RaiseCommandState();
     }
 
+    private void WatchEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(WatchCountDisplay));
+        RaiseCommandState();
+        StartWatchPollingIfNeeded();
+    }
+
+    private void WatchPollingTimerTick(object? sender, EventArgs e)
+    {
+        RefreshWatchList();
+    }
+
+    private bool RefreshWatchList()
+    {
+        if (_isPollingWatchList)
+        {
+            return false;
+        }
+
+        if (_attachment is null)
+        {
+            StopWatchPolling();
+            MarkWatchEntriesDetached();
+            return false;
+        }
+
+        if (WatchEntries.Count == 0)
+        {
+            StopWatchPolling();
+            return false;
+        }
+
+        _isPollingWatchList = true;
+        try
+        {
+            _watchList.Refresh(_attachment.Handle, WatchEntries);
+            return true;
+        }
+        catch (ObjectDisposedException)
+        {
+            StopWatchPolling();
+            MarkWatchEntriesDetached();
+            return false;
+        }
+        finally
+        {
+            _isPollingWatchList = false;
+        }
+    }
+
+    private void StartWatchPollingIfNeeded()
+    {
+        if (_attachment is not null &&
+            WatchEntries.Count > 0 &&
+            !_watchPollingTimer.IsEnabled)
+        {
+            _watchPollingTimer.Start();
+        }
+    }
+
+    private void StopWatchPolling()
+    {
+        if (_watchPollingTimer.IsEnabled)
+        {
+            _watchPollingTimer.Stop();
+        }
+    }
+
+    private void MarkWatchEntriesDetached()
+    {
+        foreach (var watchEntry in WatchEntries)
+        {
+            watchEntry.MarkDetached();
+        }
+    }
+
+    private void ClearWatchEntriesIfTargetChanged(int processId)
+    {
+        if (_watchTargetProcessId is null || _watchTargetProcessId == processId)
+        {
+            return;
+        }
+
+        WatchEntries.Clear();
+        SelectedWatchEntry = null;
+        _watchTargetProcessId = null;
+    }
+
     private void ClearScanSessionAndResults()
     {
         _scanSession.Clear();
@@ -536,6 +768,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private void ClearDisplayedScanResults()
     {
         ScanResults.Clear();
+        SelectedScanResult = null;
         ScanResultCount = 0;
         OnPropertyChanged(nameof(ScanResultCountDisplay));
         RaiseCommandState();

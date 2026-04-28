@@ -232,6 +232,7 @@
 
                     <DataGrid Grid.Row="5"
                               ItemsSource="{Binding ScanResults}"
+                              SelectedItem="{Binding SelectedScanResult}"
                               Margin="0,12,0,0">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Address"
@@ -261,26 +262,55 @@
             </GroupBox>
 
             <GroupBox Header="Watch List" Grid.Column="2">
-                <Grid IsEnabled="False">
+                <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <DataGrid Grid.Row="0">
+                    <DataGrid Grid.Row="0"
+                              ItemsSource="{Binding WatchEntries}"
+                              SelectedItem="{Binding SelectedWatchEntry}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Label" Width="*" />
-                            <DataGridTextColumn Header="Value" Width="*" />
-                            <DataGridCheckBoxColumn Header="Frozen" Width="72" />
+                            <DataGridTextColumn Header="Label"
+                                                Binding="{Binding Label}"
+                                                Width="1.3*" />
+                            <DataGridTextColumn Header="Address"
+                                                Binding="{Binding AddressDisplay}"
+                                                Width="1.6*" />
+                            <DataGridTextColumn Header="Type"
+                                                Binding="{Binding TypeDisplay}"
+                                                Width="0.8*" />
+                            <DataGridTextColumn Header="Value"
+                                                Binding="{Binding CurrentValueDisplay}"
+                                                Width="*" />
+                            <DataGridTextColumn Header="Status"
+                                                Binding="{Binding Status}"
+                                                Width="0.8*" />
+                            <DataGridCheckBoxColumn Header="Frozen"
+                                                    Binding="{Binding IsFrozen}"
+                                                    IsReadOnly="True"
+                                                    Width="72" />
                         </DataGrid.Columns>
                     </DataGrid>
 
                     <StackPanel Grid.Row="1"
                                 Orientation="Horizontal"
                                 Margin="0,10,0,0">
-                        <Button Content="Edit" />
-                        <Button Content="Remove" />
+                        <Button Content="Add Selected"
+                                Command="{Binding AddSelectedScanResultToWatchCommand}" />
+                        <Button Content="Refresh"
+                                Command="{Binding RefreshWatchListCommand}" />
+                        <Button Content="Remove"
+                                Command="{Binding RemoveSelectedWatchEntryCommand}" />
                     </StackPanel>
+
+                    <TextBlock Grid.Row="2"
+                               Text="{Binding WatchCountDisplay}"
+                               HorizontalAlignment="Right"
+                               Foreground="#53616F"
+                               Margin="0,8,0,0" />
                 </Grid>
             </GroupBox>
         </Grid>

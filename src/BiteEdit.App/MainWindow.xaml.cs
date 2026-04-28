@@ -3,6 +3,7 @@ using BiteEdit.App.ViewModels;
 using BiteEdit.Core.Memory;
 using BiteEdit.Core.Processes;
 using BiteEdit.Core.Scans;
+using BiteEdit.Core.Watches;
 
 namespace BiteEdit.App;
 
@@ -13,9 +14,11 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var memoryReader = new MemoryReader();
         _viewModel = new MainWindowViewModel(
             new ProcessService(),
-            new ScanSession(new MemoryMapService(), new MemoryReader()));
+            new ScanSession(new MemoryMapService(), memoryReader),
+            new WatchList(memoryReader));
         DataContext = _viewModel;
     }
 
