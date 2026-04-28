@@ -15,7 +15,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _viewModel = new MainWindowViewModel(
             new ProcessService(),
-            new ExactScanService(new MemoryMapService(), new MemoryReader()));
+            new ScanSession(new MemoryMapService(), new MemoryReader()));
         DataContext = _viewModel;
     }
 

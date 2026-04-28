@@ -167,7 +167,8 @@
 
                     <Grid Grid.Row="2" Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="100" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
@@ -177,12 +178,17 @@
 
                         <TextBlock Grid.Row="0"
                                    Grid.Column="0"
-                                   Text="Type"
+                                   Text="Mode"
                                    FontWeight="SemiBold"
                                    Margin="0,0,8,4" />
                         <TextBlock Grid.Row="0"
                                    Grid.Column="1"
-                                   Text="Exact value"
+                                   Text="Type"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,8,4" />
+                        <TextBlock Grid.Row="0"
+                                   Grid.Column="2"
+                                   Text="Value"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,4" />
 
@@ -190,12 +196,19 @@
                                   Grid.Column="0"
                                   MinHeight="32"
                                   Margin="0,0,8,0"
+                                  ItemsSource="{Binding ScanModes}"
+                                  SelectedItem="{Binding SelectedScanMode}" />
+                        <ComboBox Grid.Row="1"
+                                  Grid.Column="1"
+                                  MinHeight="32"
+                                  Margin="0,0,8,0"
                                   ItemsSource="{Binding ScanValueTypes}"
                                   SelectedItem="{Binding SelectedScanValueType}" />
                         <TextBox Grid.Row="1"
-                                 Grid.Column="1"
+                                 Grid.Column="2"
                                  MinHeight="32"
                                  Padding="8,5"
+                                 IsEnabled="{Binding IsScanValueEnabled}"
                                  VerticalContentAlignment="Center"
                                  Text="{Binding ScanValueText, UpdateSourceTrigger=PropertyChanged}" />
                     </Grid>
@@ -205,6 +218,8 @@
                                 Margin="0,12,0,0">
                         <Button Content="First Scan"
                                 Command="{Binding FirstScanCommand}" />
+                        <Button Content="Next Scan"
+                                Command="{Binding NextScanCommand}" />
                         <Button Content="Stop"
                                 Command="{Binding StopScanCommand}" />
                     </StackPanel>
@@ -224,6 +239,9 @@
                                                 Width="1.6*" />
                             <DataGridTextColumn Header="Value"
                                                 Binding="{Binding CurrentValueDisplay}"
+                                                Width="*" />
+                            <DataGridTextColumn Header="Previous"
+                                                Binding="{Binding PreviousValueDisplay}"
                                                 Width="*" />
                             <DataGridTextColumn Header="Protection"
                                                 Binding="{Binding RegionProtectionDisplay}"

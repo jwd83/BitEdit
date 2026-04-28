@@ -122,4 +122,39 @@ public static class ScanValueTypeExtensions
             _ => throw new ArgumentOutOfRangeException(nameof(valueType), valueType, null)
         };
     }
+
+    public static int CompareBytes(
+        this ScanValueType valueType,
+        ReadOnlySpan<byte> previousBytes,
+        ReadOnlySpan<byte> currentBytes)
+    {
+        if (previousBytes.Length < valueType.ByteWidth() ||
+            currentBytes.Length < valueType.ByteWidth())
+        {
+            throw new ArgumentException("Both values must contain enough bytes for the selected type.");
+        }
+
+        return valueType switch
+        {
+            ScanValueType.Int8 => ((sbyte)previousBytes[0]).CompareTo((sbyte)currentBytes[0]),
+            ScanValueType.UInt8 => previousBytes[0].CompareTo(currentBytes[0]),
+            ScanValueType.Int16 => BinaryPrimitives.ReadInt16LittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadInt16LittleEndian(currentBytes)),
+            ScanValueType.UInt16 => BinaryPrimitives.ReadUInt16LittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadUInt16LittleEndian(currentBytes)),
+            ScanValueType.Int32 => BinaryPrimitives.ReadInt32LittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadInt32LittleEndian(currentBytes)),
+            ScanValueType.UInt32 => BinaryPrimitives.ReadUInt32LittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadUInt32LittleEndian(currentBytes)),
+            ScanValueType.Int64 => BinaryPrimitives.ReadInt64LittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadInt64LittleEndian(currentBytes)),
+            ScanValueType.UInt64 => BinaryPrimitives.ReadUInt64LittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadUInt64LittleEndian(currentBytes)),
+            ScanValueType.Float32 => BinaryPrimitives.ReadSingleLittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadSingleLittleEndian(currentBytes)),
+            ScanValueType.Float64 => BinaryPrimitives.ReadDoubleLittleEndian(previousBytes)
+                .CompareTo(BinaryPrimitives.ReadDoubleLittleEndian(currentBytes)),
+            _ => throw new ArgumentOutOfRangeException(nameof(valueType), valueType, null)
+        };
+    }
 }

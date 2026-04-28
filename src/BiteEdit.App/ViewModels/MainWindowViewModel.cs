@@ -12,25 +12,27 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private const int MaxDisplayedScanResults = 10000;
 
     private readonly ProcessService _processService;
-    private readonly ExactScanService _scanService;
+    private readonly ScanSession _scanSession;
     private ProcessMetadata? _selectedProcess;
     private ProcessAttachment? _attachment;
     private CancellationTokenSource? _scanCancellationTokenSource;
     private string _searchText = string.Empty;
     private string _scanValueText = "0";
     private ScanValueType _selectedScanValueType = ScanValueType.Int32;
+    private ScanMode _selectedScanMode = ScanMode.Exact;
     private string _scanProgressText = "Attach to a process to scan.";
     private string _statusMessage = "Ready.";
+    private bool _progressReportsCandidates;
     private bool _isBusy;
     private bool _isScanning;
     private int _scanResultCount;
 
     public MainWindowViewModel(
         ProcessService processService,
-        ExactScanService scanService)
+        ScanSession scanSession)
     {
         _processService = processService;
-        _scanService = scanService;
+        _scanSession = scanSession;
         Processes = new ObservableCollection<ProcessMetadata>();
         ScanResults = new ObservableCollection<ScanResult>();
         ProcessView = CollectionViewSource.GetDefaultView(Processes);
@@ -39,7 +41,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         RefreshProcessesCommand = new AsyncRelayCommand(RefreshProcessesAsync, () => !IsBusy && !IsScanning);
         AttachCommand = new AsyncRelayCommand(AttachSelectedProcessAsync, () => CanAttach);
         DetachCommand = new RelayCommand(Detach, () => CanDetach);
-        FirstScanCommand = new AsyncRelayCommand(FirstScanAsync, () => CanStartScan);
+        FirstScanCommand = new AsyncRelayCommand(FirstScanAsync, () => CanStartFirstScan);
+        NextScanCommand = new AsyncRelayCommand(NextScanAsync, () => CanStartNextScan);
         StopScanCommand = new RelayCommand(StopScan, () => CanStopScan);
     }
 
@@ -52,6 +55,9 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     public IReadOnlyList<ScanValueType> ScanValueTypes { get; } =
         Enum.GetValues<ScanValueType>();
 
+    public IReadOnlyList<ScanMode> ScanModes { get; } =
+        Enum.GetValues<ScanMode>();
+
     public AsyncRelayCommand RefreshProcessesCommand { get; }
 
     public AsyncRelayCommand AttachCommand { get; }
@@ -59,6 +65,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     public RelayCommand DetachCommand { get; }
 
     public AsyncRelayCommand FirstScanCommand { get; }
+
+    public AsyncRelayCommand NextScanCommand { get; }
 
     public RelayCommand StopScanCommand { get; }
 
@@ -99,6 +107,19 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         {
             if (SetProperty(ref _selectedScanValueType, value))
             {
+                RaiseCommandState();
+            }
+        }
+    }
+
+    public ScanMode SelectedScanMode
+    {
+        get => _selectedScanMode;
+        set
+        {
+            if (SetProperty(ref _selectedScanMode, value))
+            {
+                OnPropertyChanged(nameof(IsScanValueEnabled));
                 RaiseCommandState();
             }
         }
@@ -157,15 +178,26 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool IsScanPanelEnabled => IsAttached;
 
+    public bool IsScanValueEnabled => SelectedScanMode.RequiresValue();
+
     public bool CanAttach => SelectedProcess is not null && !IsAttached && !IsBusy && !IsScanning;
 
     public bool CanDetach => IsAttached && !IsBusy && !IsScanning;
 
-    public bool CanStartScan =>
+    public bool CanStartFirstScan =>
         IsAttached &&
         !IsBusy &&
         !IsScanning &&
-        !string.IsNullOrWhiteSpace(ScanValueText);
+        SelectedScanMode.CanRunAsFirstScan() &&
+        (!SelectedScanMode.RequiresValue() || !string.IsNullOrWhiteSpace(ScanValueText));
+
+    public bool CanStartNextScan =>
+        IsAttached &&
+        !IsBusy &&
+        !IsScanning &&
+        _scanSession.HasResults &&
+        SelectedScanMode.CanRunAsNextScan() &&
+        (!SelectedScanMode.RequiresValue() || !string.IsNullOrWhiteSpace(ScanValueText));
 
     public bool CanStopScan =>
         IsScanning &&
@@ -246,7 +278,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
             var process = SelectedProcess;
             var attachment = await Task.Run(() => _processService.AttachForRead(process));
             ReplaceAttachment(attachment);
-            ClearScanResults();
+            ClearScanSessionAndResults();
             ScanProgressText = "Ready to scan.";
             StatusMessage = $"Attached read-only to {attachment.Target.DisplayName}.";
         }
@@ -269,7 +301,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
 
         var displayName = _attachment.Target.DisplayName;
         ReplaceAttachment(null);
-        ClearScanResults();
+        ClearScanSessionAndResults();
         ScanProgressText = "Attach to a process to scan.";
         StatusMessage = $"Detached from {displayName}.";
     }
@@ -285,33 +317,35 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         using var cancellationTokenSource = new CancellationTokenSource();
         _scanCancellationTokenSource = cancellationTokenSource;
         IsScanning = true;
-        ClearScanResults();
+        ClearScanSessionAndResults();
+        _progressReportsCandidates = false;
         ScanProgressText = "Preparing scan...";
-        StatusMessage = $"Scanning for {SelectedScanValueType} value {ScanValueText}...";
+        StatusMessage = SelectedScanMode == ScanMode.Unknown
+            ? $"Recording unknown {SelectedScanValueType} values..."
+            : $"Scanning for {SelectedScanValueType} value {ScanValueText}...";
 
         try
         {
             var progress = new Progress<ScanProgress>(UpdateScanProgress);
             var valueType = SelectedScanValueType;
+            var scanMode = SelectedScanMode;
             var valueText = ScanValueText;
-            var results = await Task.Run(
-                () => _scanService.Scan(
+            var scanResult = await Task.Run(
+                () => _scanSession.FirstScan(
                     attachment,
+                    scanMode,
                     valueType,
                     valueText,
                     progress,
                     cancellationTokenSource.Token),
                 cancellationTokenSource.Token);
 
-            ScanResultCount = results.Count;
-            foreach (var result in results.Take(MaxDisplayedScanResults))
-            {
-                ScanResults.Add(result);
-            }
-
-            OnPropertyChanged(nameof(ScanResultCountDisplay));
-            ScanProgressText = $"Completed: {results.Count:N0} matches.";
-            StatusMessage = $"Scan complete: {results.Count:N0} matches.";
+            ShowScanResults(scanResult);
+            var cappedText = scanResult.ResultLimitReached
+                ? " Result cap reached."
+                : string.Empty;
+            ScanProgressText = $"Completed: {scanResult.Results.Count:N0} results.{cappedText}";
+            StatusMessage = $"Scan complete: {scanResult.Results.Count:N0} results.{cappedText}";
         }
         catch (OperationCanceledException)
         {
@@ -327,6 +361,69 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         {
             ScanProgressText = "Scan failed.";
             StatusMessage = $"Scan failed: {ex.Message}";
+        }
+        finally
+        {
+            if (_scanCancellationTokenSource == cancellationTokenSource)
+            {
+                _scanCancellationTokenSource = null;
+            }
+
+            IsScanning = false;
+        }
+    }
+
+    public async Task NextScanAsync()
+    {
+        if (_attachment is null)
+        {
+            return;
+        }
+
+        var attachment = _attachment;
+        using var cancellationTokenSource = new CancellationTokenSource();
+        _scanCancellationTokenSource = cancellationTokenSource;
+        IsScanning = true;
+        ClearDisplayedScanResults();
+        _progressReportsCandidates = true;
+        ScanProgressText = "Preparing follow-up scan...";
+        StatusMessage = $"Narrowing results with {SelectedScanMode.DisplayName()}...";
+
+        try
+        {
+            var progress = new Progress<ScanProgress>(UpdateScanProgress);
+            var scanMode = SelectedScanMode;
+            var valueText = ScanValueText;
+            var scanResult = await Task.Run(
+                () => _scanSession.NextScan(
+                    attachment,
+                    scanMode,
+                    valueText,
+                    progress,
+                    cancellationTokenSource.Token),
+                cancellationTokenSource.Token);
+
+            ShowScanResults(scanResult);
+            ScanProgressText = $"Completed: {scanResult.Results.Count:N0} results remain.";
+            StatusMessage = $"Follow-up scan complete: {scanResult.Results.Count:N0} results remain.";
+        }
+        catch (OperationCanceledException)
+        {
+            ShowScanResults(new ScanRunResult(_scanSession.Results, false));
+            ScanProgressText = "Follow-up scan canceled.";
+            StatusMessage = "Follow-up scan canceled.";
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            ShowScanResults(new ScanRunResult(_scanSession.Results, false));
+            ScanProgressText = "Invalid scan value.";
+            StatusMessage = $"Invalid scan value: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            ShowScanResults(new ScanRunResult(_scanSession.Results, false));
+            ScanProgressText = "Follow-up scan failed.";
+            StatusMessage = $"Follow-up scan failed: {ex.Message}";
         }
         finally
         {
@@ -391,26 +488,56 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         AttachCommand.RaiseCanExecuteChanged();
         DetachCommand.RaiseCanExecuteChanged();
         FirstScanCommand.RaiseCanExecuteChanged();
+        NextScanCommand.RaiseCanExecuteChanged();
         StopScanCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanAttach));
         OnPropertyChanged(nameof(CanDetach));
-        OnPropertyChanged(nameof(CanStartScan));
+        OnPropertyChanged(nameof(CanStartFirstScan));
+        OnPropertyChanged(nameof(CanStartNextScan));
         OnPropertyChanged(nameof(CanStopScan));
     }
 
     private void UpdateScanProgress(ScanProgress progress)
     {
         ScanResultCount = progress.MatchesFound;
+        if (_progressReportsCandidates)
+        {
+            ScanProgressText =
+                $"Checked {progress.RegionsScanned:N0}/{progress.TotalRegions:N0} candidates, " +
+                $"{progress.MatchesFound:N0} matches.";
+            return;
+        }
+
         ScanProgressText =
             $"Scanned {progress.RegionsScanned:N0}/{progress.TotalRegions:N0} regions, " +
             $"{progress.BytesScanned / (1024d * 1024d):N1} MB, " +
             $"{progress.MatchesFound:N0} matches.";
     }
 
-    private void ClearScanResults()
+    private void ShowScanResults(ScanRunResult scanResult)
+    {
+        ScanResults.Clear();
+        ScanResultCount = scanResult.Results.Count;
+        foreach (var result in scanResult.Results.Take(MaxDisplayedScanResults))
+        {
+            ScanResults.Add(result);
+        }
+
+        OnPropertyChanged(nameof(ScanResultCountDisplay));
+        RaiseCommandState();
+    }
+
+    private void ClearScanSessionAndResults()
+    {
+        _scanSession.Clear();
+        ClearDisplayedScanResults();
+    }
+
+    private void ClearDisplayedScanResults()
     {
         ScanResults.Clear();
         ScanResultCount = 0;
         OnPropertyChanged(nameof(ScanResultCountDisplay));
+        RaiseCommandState();
     }
 }
