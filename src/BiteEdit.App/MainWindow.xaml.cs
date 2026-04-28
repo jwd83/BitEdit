@@ -15,10 +15,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         var memoryReader = new MemoryReader();
+        var memoryWriter = new MemoryWriter(memoryReader);
         _viewModel = new MainWindowViewModel(
             new ProcessService(),
             new ScanSession(new MemoryMapService(), memoryReader),
-            new WatchList(memoryReader));
+            new WatchList(memoryReader, memoryWriter));
         DataContext = _viewModel;
     }
 

@@ -54,6 +54,15 @@ internal static class NativeMethods
         nuint size,
         out nuint bytesRead);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool WriteProcessMemory(
+        SafeProcessHandle process,
+        nint baseAddress,
+        byte[] buffer,
+        nuint size,
+        out nuint bytesWritten);
+
     [DllImport("kernel32.dll")]
     internal static extern void GetNativeSystemInfo(out SystemInfo systemInfo);
 }

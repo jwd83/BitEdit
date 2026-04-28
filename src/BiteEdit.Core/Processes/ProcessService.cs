@@ -41,6 +41,18 @@ public sealed class ProcessService
         return new ProcessAttachment(refreshedMetadata, handle, accessRights);
     }
 
+    public ProcessAttachment AttachForReadWrite(ProcessMetadata process)
+    {
+        var accessRights = ProcessAccessRights.QueryLimitedInformation |
+            ProcessAccessRights.VirtualMemoryRead |
+            ProcessAccessRights.VirtualMemoryWrite |
+            ProcessAccessRights.VirtualMemoryOperation;
+        var handle = OpenProcessOrThrow(process.ProcessId, accessRights);
+        var refreshedMetadata = CreateMetadata(process.ProcessId, process.Name);
+
+        return new ProcessAttachment(refreshedMetadata, handle, accessRights);
+    }
+
     private static ProcessMetadata CreateMetadata(Process process)
     {
         var fallbackName = string.IsNullOrWhiteSpace(process.ProcessName)

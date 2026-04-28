@@ -7,8 +7,10 @@ public sealed class WatchEntry : INotifyPropertyChanged
 {
     private string _label;
     private byte[]? _currentValueBytes;
+    private byte[]? _frozenValueBytes;
     private bool _isReadable;
     private bool _isFrozen;
+    private int _freezeFailureCount;
     private string _status;
 
     public WatchEntry(
@@ -47,6 +49,10 @@ public sealed class WatchEntry : INotifyPropertyChanged
     public ScanValueType ValueType { get; }
 
     public byte[]? CurrentValueBytes => _currentValueBytes;
+
+    public byte[]? FrozenValueBytes => _frozenValueBytes;
+
+    public int FreezeFailureCount => _freezeFailureCount;
 
     public bool IsReadable
     {
@@ -124,7 +130,21 @@ public sealed class WatchEntry : INotifyPropertyChanged
         OnPropertyChanged(nameof(CurrentValueBytes));
         OnPropertyChanged(nameof(CurrentValueDisplay));
         IsReadable = true;
-        Status = "OK";
+        Status = IsFrozen ? "Frozen" : "OK";
+    }
+
+    public void MarkWritten(byte[] bytes)
+    {
+        _currentValueBytes = bytes;
+        OnPropertyChanged(nameof(CurrentValueBytes));
+        OnPropertyChanged(nameof(CurrentValueDisplay));
+        IsReadable = true;
+        Status = IsFrozen ? "Frozen" : "Written";
+    }
+
+    public void MarkWriteFailed(string message)
+    {
+        Status = message;
     }
 
     public void MarkUnreadable()
@@ -137,6 +157,41 @@ public sealed class WatchEntry : INotifyPropertyChanged
     {
         IsReadable = false;
         Status = "Detached";
+    }
+
+    public void SetFrozenValue(byte[] bytes)
+    {
+        _frozenValueBytes = bytes.ToArray();
+        _freezeFailureCount = 0;
+        OnPropertyChanged(nameof(FrozenValueBytes));
+        OnPropertyChanged(nameof(FreezeFailureCount));
+        IsFrozen = true;
+        Status = "Frozen";
+    }
+
+    public void ClearFrozenValue(string status = "OK")
+    {
+        _frozenValueBytes = null;
+        _freezeFailureCount = 0;
+        OnPropertyChanged(nameof(FrozenValueBytes));
+        OnPropertyChanged(nameof(FreezeFailureCount));
+        IsFrozen = false;
+        Status = status;
+    }
+
+    public bool RecordFreezeFailure(string message, int failureLimit)
+    {
+        _freezeFailureCount++;
+        OnPropertyChanged(nameof(FreezeFailureCount));
+
+        if (_freezeFailureCount >= failureLimit)
+        {
+            ClearFrozenValue("Freeze disabled");
+            return true;
+        }
+
+        Status = $"Freeze failed ({_freezeFailureCount}): {message}";
+        return false;
     }
 
     private void OnPropertyChanged(string propertyName)

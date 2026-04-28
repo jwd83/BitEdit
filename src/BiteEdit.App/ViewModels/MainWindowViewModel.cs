@@ -26,6 +26,7 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _scanCancellationTokenSource;
     private string _searchText = string.Empty;
     private string _scanValueText = "0";
+    private string _watchEditValueText = string.Empty;
     private ScanValueType _selectedScanValueType = ScanValueType.Int32;
     private ScanMode _selectedScanMode = ScanMode.Exact;
     private string _scanProgressText = "Attach to a process to scan.";
@@ -71,6 +72,12 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         RefreshWatchListCommand = new RelayCommand(
             RefreshWatchListNow,
             () => CanRefreshWatchList);
+        WriteWatchValueCommand = new AsyncRelayCommand(
+            WriteWatchValueAsync,
+            () => CanWriteWatchValue);
+        ToggleFreezeWatchEntryCommand = new AsyncRelayCommand(
+            ToggleFreezeWatchEntryAsync,
+            () => CanToggleFreezeWatchEntry);
     }
 
     public ObservableCollection<ProcessMetadata> Processes { get; }
@@ -104,6 +111,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     public RelayCommand RemoveSelectedWatchEntryCommand { get; }
 
     public RelayCommand RefreshWatchListCommand { get; }
+
+    public AsyncRelayCommand WriteWatchValueCommand { get; }
+
+    public AsyncRelayCommand ToggleFreezeWatchEntryCommand { get; }
 
     public ProcessMetadata? SelectedProcess
     {
@@ -139,8 +150,25 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         get => _selectedWatchEntry;
         set
         {
+            if (ReferenceEquals(_selectedWatchEntry, value))
+            {
+                return;
+            }
+
+            if (_selectedWatchEntry is not null)
+            {
+                _selectedWatchEntry.PropertyChanged -= SelectedWatchEntryChanged;
+            }
+
             if (SetProperty(ref _selectedWatchEntry, value))
             {
+                if (_selectedWatchEntry is not null)
+                {
+                    _selectedWatchEntry.PropertyChanged += SelectedWatchEntryChanged;
+                }
+
+                UpdateWatchEditValueFromSelection();
+                OnPropertyChanged(nameof(FreezeButtonText));
                 RaiseCommandState();
             }
         }
@@ -190,6 +218,18 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         set
         {
             if (SetProperty(ref _scanValueText, value))
+            {
+                RaiseCommandState();
+            }
+        }
+    }
+
+    public string WatchEditValueText
+    {
+        get => _watchEditValueText;
+        set
+        {
+            if (SetProperty(ref _watchEditValueText, value))
             {
                 RaiseCommandState();
             }
@@ -278,6 +318,19 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         WatchEntries.Count > 0 &&
         !IsBusy;
 
+    public bool CanWriteWatchValue =>
+        IsAttached &&
+        SelectedWatchEntry is not null &&
+        !IsBusy &&
+        !IsScanning &&
+        !string.IsNullOrWhiteSpace(WatchEditValueText);
+
+    public bool CanToggleFreezeWatchEntry =>
+        IsAttached &&
+        SelectedWatchEntry is not null &&
+        !IsBusy &&
+        !IsScanning;
+
     public string ProcessCountDisplay => $"{ProcessView.Cast<object>().Count()} processes";
 
     public string ScanResultCountDisplay => ScanResultCount == ScanResults.Count
@@ -285,6 +338,10 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         : $"{ScanResults.Count:N0} of {ScanResultCount:N0} results shown";
 
     public string WatchCountDisplay => $"{WatchEntries.Count:N0} watched";
+
+    public string FreezeButtonText => SelectedWatchEntry?.IsFrozen == true
+        ? "Unfreeze"
+        : "Freeze";
 
     public int ScanResultCount
     {
@@ -593,6 +650,104 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task WriteWatchValueAsync()
+    {
+        if (SelectedWatchEntry is null)
+        {
+            return;
+        }
+
+        var entry = SelectedWatchEntry;
+        var valueText = WatchEditValueText;
+        var wasPolling = _watchPollingTimer.IsEnabled;
+        StopWatchPolling();
+        IsBusy = true;
+        StatusMessage = $"Writing {entry.TypeDisplay} value to {entry.AddressDisplay}...";
+
+        try
+        {
+            var attachment = await EnsureWriteAttachmentAsync();
+            var result = _watchList.WriteValue(attachment.Handle, entry, valueText);
+            if (result.Succeeded)
+            {
+                UpdateWatchEditValueFromSelection();
+                StatusMessage = $"Write verified at {entry.AddressDisplay}.";
+                return;
+            }
+
+            StatusMessage = result.Message;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            entry.MarkWriteFailed("Invalid value");
+            StatusMessage = $"Invalid value: {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            entry.MarkWriteFailed("Write failed");
+            StatusMessage = $"Write failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            if (wasPolling || WatchEntries.Count > 0)
+            {
+                StartWatchPollingIfNeeded();
+            }
+        }
+    }
+
+    private async Task ToggleFreezeWatchEntryAsync()
+    {
+        if (SelectedWatchEntry is null)
+        {
+            return;
+        }
+
+        var entry = SelectedWatchEntry;
+        if (entry.IsFrozen)
+        {
+            _watchList.DisableFreeze(entry);
+            OnPropertyChanged(nameof(FreezeButtonText));
+            StatusMessage = $"Unfroze {entry.AddressDisplay}.";
+            return;
+        }
+
+        var wasPolling = _watchPollingTimer.IsEnabled;
+        StopWatchPolling();
+        IsBusy = true;
+        StatusMessage = $"Freezing {entry.AddressDisplay}...";
+
+        try
+        {
+            var attachment = await EnsureWriteAttachmentAsync();
+            var result = _watchList.EnableFreeze(attachment.Handle, entry);
+            OnPropertyChanged(nameof(FreezeButtonText));
+
+            if (result.Succeeded)
+            {
+                UpdateWatchEditValueFromSelection();
+                StatusMessage = $"Frozen {entry.AddressDisplay}.";
+                return;
+            }
+
+            StatusMessage = result.Message;
+        }
+        catch (Exception ex)
+        {
+            entry.MarkWriteFailed("Freeze failed");
+            StatusMessage = $"Freeze failed: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+            if (wasPolling || WatchEntries.Count > 0)
+            {
+                StartWatchPollingIfNeeded();
+            }
+        }
+    }
+
     private bool FilterProcess(object item)
     {
         if (item is not ProcessMetadata process)
@@ -631,6 +786,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         AddSelectedScanResultToWatchCommand.RaiseCanExecuteChanged();
         RemoveSelectedWatchEntryCommand.RaiseCanExecuteChanged();
         RefreshWatchListCommand.RaiseCanExecuteChanged();
+        WriteWatchValueCommand.RaiseCanExecuteChanged();
+        ToggleFreezeWatchEntryCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanAttach));
         OnPropertyChanged(nameof(CanDetach));
         OnPropertyChanged(nameof(CanStartFirstScan));
@@ -639,6 +796,8 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanAddSelectedScanResultToWatch));
         OnPropertyChanged(nameof(CanRemoveSelectedWatchEntry));
         OnPropertyChanged(nameof(CanRefreshWatchList));
+        OnPropertyChanged(nameof(CanWriteWatchValue));
+        OnPropertyChanged(nameof(CanToggleFreezeWatchEntry));
     }
 
     private void UpdateScanProgress(ScanProgress progress)
@@ -678,6 +837,20 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         StartWatchPollingIfNeeded();
     }
 
+    private void SelectedWatchEntryChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(WatchEntry.IsFrozen))
+        {
+            OnPropertyChanged(nameof(FreezeButtonText));
+        }
+
+        if (e.PropertyName is nameof(WatchEntry.CurrentValueBytes) &&
+            string.IsNullOrWhiteSpace(WatchEditValueText))
+        {
+            UpdateWatchEditValueFromSelection();
+        }
+    }
+
     private void WatchPollingTimerTick(object? sender, EventArgs e)
     {
         RefreshWatchList();
@@ -706,6 +879,14 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
         _isPollingWatchList = true;
         try
         {
+            if (WatchEntries.Any(entry => entry.IsFrozen) && !_attachment.CanWrite)
+            {
+                foreach (var frozenEntry in WatchEntries.Where(entry => entry.IsFrozen))
+                {
+                    frozenEntry.ClearFrozenValue("Write access required");
+                }
+            }
+
             _watchList.Refresh(_attachment.Handle, WatchEntries);
             return true;
         }
@@ -743,8 +924,39 @@ public sealed class MainWindowViewModel : ObservableObject, IDisposable
     {
         foreach (var watchEntry in WatchEntries)
         {
+            if (watchEntry.IsFrozen)
+            {
+                watchEntry.ClearFrozenValue("Detached");
+            }
+
             watchEntry.MarkDetached();
         }
+    }
+
+    private async Task<ProcessAttachment> EnsureWriteAttachmentAsync()
+    {
+        var attachment = _attachment;
+        if (attachment is null)
+        {
+            throw new InvalidOperationException("Attach to a process before writing.");
+        }
+
+        if (attachment.CanWrite)
+        {
+            return attachment;
+        }
+
+        var writeAttachment = await Task.Run(() => _processService.AttachForReadWrite(attachment.Target));
+        ReplaceAttachment(writeAttachment);
+        StatusMessage = $"Write access enabled for {writeAttachment.Target.DisplayName}.";
+        return writeAttachment;
+    }
+
+    private void UpdateWatchEditValueFromSelection()
+    {
+        WatchEditValueText = SelectedWatchEntry?.CurrentValueBytes is null
+            ? string.Empty
+            : SelectedWatchEntry.ValueType.FormatBytes(SelectedWatchEntry.CurrentValueBytes);
     }
 
     private void ClearWatchEntriesIfTargetChanged(int processId)

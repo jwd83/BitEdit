@@ -163,7 +163,7 @@
                     <TextBox Grid.Row="1"
                              MinHeight="32"
                              IsReadOnly="True"
-                             Text="{Binding AttachedProcess.DisplayName}" />
+                             Text="{Binding AttachedProcess.DisplayName, Mode=OneWay}" />
 
                     <Grid Grid.Row="2" Margin="0,12,0,0">
                         <Grid.ColumnDefinitions>
@@ -267,6 +267,7 @@
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <DataGrid Grid.Row="0"
@@ -289,24 +290,44 @@
                                                 Binding="{Binding Status}"
                                                 Width="0.8*" />
                             <DataGridCheckBoxColumn Header="Frozen"
-                                                    Binding="{Binding IsFrozen}"
+                                                    Binding="{Binding IsFrozen, Mode=OneWay}"
                                                     IsReadOnly="True"
                                                     Width="72" />
                         </DataGrid.Columns>
                     </DataGrid>
 
-                    <StackPanel Grid.Row="1"
-                                Orientation="Horizontal"
-                                Margin="0,10,0,0">
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="Value"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0" />
+                        <TextBox Grid.Column="1"
+                                 MinHeight="32"
+                                 Padding="8,5"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding WatchEditValueText, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <WrapPanel Grid.Row="2"
+                               Margin="0,10,0,0">
                         <Button Content="Add Selected"
                                 Command="{Binding AddSelectedScanResultToWatchCommand}" />
+                        <Button Content="Write"
+                                Command="{Binding WriteWatchValueCommand}" />
+                        <Button Content="{Binding FreezeButtonText}"
+                                Command="{Binding ToggleFreezeWatchEntryCommand}" />
                         <Button Content="Refresh"
                                 Command="{Binding RefreshWatchListCommand}" />
                         <Button Content="Remove"
                                 Command="{Binding RemoveSelectedWatchEntryCommand}" />
-                    </StackPanel>
+                    </WrapPanel>
 
-                    <TextBlock Grid.Row="2"
+                    <TextBlock Grid.Row="3"
                                Text="{Binding WatchCountDisplay}"
                                HorizontalAlignment="Right"
                                Foreground="#53616F"
