@@ -1,4 +1,4 @@
-# BiteEdit v0 Plan
+# BitEdit v0 Plan
 
 ## Goal
 

@@ -1,0 +1,379 @@
+<Window x:Class="BitEdit.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        Title="BitEdit"
+        Height="720"
+        MinHeight="560"
+        Width="1180"
+        MinWidth="980"
+        Background="#F4F6F8">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#17202A" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="14,5" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <Style TargetType="GroupBox">
+            <Setter Property="Margin" Value="0,0,0,12" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="BorderBrush" Value="#CAD2DB" />
+            <Setter Property="Background" Value="White" />
+        </Style>
+        <Style TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="CanUserAddRows" Value="False" />
+            <Setter Property="CanUserDeleteRows" Value="False" />
+            <Setter Property="CanUserResizeRows" Value="False" />
+            <Setter Property="GridLinesVisibility" Value="Horizontal" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="RowHeaderWidth" Value="0" />
+            <Setter Property="SelectionMode" Value="Single" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="0,0,0,14">
+            <StackPanel DockPanel.Dock="Left">
+                <TextBlock Text="BitEdit"
+                           FontSize="26"
+                           FontWeight="SemiBold" />
+                <TextBlock Text="Local process memory editor"
+                           Margin="0,2,0,0"
+                           Foreground="#53616F" />
+            </StackPanel>
+            <StackPanel DockPanel.Dock="Right" Width="470">
+                <DockPanel Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal">
+                        <Button Content="Load Project"
+                                Command="{Binding LoadProjectCommand}" />
+                        <Button Content="Save Project"
+                                Command="{Binding SaveProjectCommand}"
+                                Margin="0" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding LoadedProjectTargetDisplay}"
+                               VerticalAlignment="Center"
+                               Foreground="#53616F"
+                               TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right"
+                                Orientation="Horizontal">
+                        <TextBlock Text="Poll ms"
+                                   VerticalAlignment="Center"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,8,0" />
+                        <TextBox Width="70"
+                                 MinHeight="32"
+                                 Padding="8,5"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding WatchPollIntervalMilliseconds, UpdateSourceTrigger=PropertyChanged}" />
+                        <Button Content="Save Settings"
+                                Command="{Binding SaveSettingsCommand}"
+                                Margin="8,0,0,0" />
+                    </StackPanel>
+                    <Border Background="#E8EEF4"
+                            BorderBrush="#CAD2DB"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="12,8"
+                            Margin="0,0,8,0">
+                        <TextBlock Text="{Binding StatusMessage}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </Border>
+                </DockPanel>
+            </StackPanel>
+        </DockPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2.1*" MinWidth="420" />
+                <ColumnDefinition Width="1.35*" MinWidth="260" />
+                <ColumnDefinition Width="1.25*" MinWidth="250" />
+            </Grid.ColumnDefinitions>
+
+            <GroupBox Header="Process" Grid.Column="0" Margin="0,0,12,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right"
+                                Content="Refresh"
+                                Command="{Binding RefreshProcessesCommand}" />
+                        <TextBox Margin="0,0,8,0"
+                                 MinHeight="32"
+                                 Padding="8,5"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
+                    </DockPanel>
+
+                    <DataGrid Grid.Row="1"
+                              ItemsSource="{Binding ProcessView}"
+                              SelectedItem="{Binding SelectedProcess}"
+                              Margin="0,0,0,10">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Name"
+                                                Binding="{Binding Name}"
+                                                Width="*" />
+                            <DataGridTextColumn Header="PID"
+                                                Binding="{Binding ProcessId}"
+                                                Width="74" />
+                            <DataGridTextColumn Header="Arch"
+                                                Binding="{Binding ArchitectureDisplay}"
+                                                Width="76" />
+                            <DataGridTextColumn Header="Status"
+                                                Binding="{Binding QueryStatusDisplay}"
+                                                Width="120" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Grid Grid.Row="2" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Path" FontWeight="SemiBold" Margin="0,0,10,4" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedProcessPath}" TextTrimming="CharacterEllipsis" Margin="0,0,0,4" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Architecture" FontWeight="SemiBold" Margin="0,0,10,4" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedProcessArchitecture}" Margin="0,0,0,4" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Access" FontWeight="SemiBold" Margin="0,0,10,0" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding SelectedProcessStatus}" />
+                    </Grid>
+
+                    <DockPanel Grid.Row="3">
+                        <TextBlock DockPanel.Dock="Right"
+                                   Text="{Binding ProcessCountDisplay}"
+                                   VerticalAlignment="Center"
+                                   Foreground="#53616F" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Attach Read-Only"
+                                    Command="{Binding AttachCommand}" />
+                            <Button Content="Detach"
+                                    Command="{Binding DetachCommand}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="Scan" Grid.Column="1" Margin="0,0,12,0">
+                <Grid IsEnabled="{Binding IsScanPanelEnabled}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="Target"
+                               FontWeight="SemiBold"
+                               Margin="0,0,0,4" />
+                    <TextBox Grid.Row="1"
+                             MinHeight="32"
+                             IsReadOnly="True"
+                             Text="{Binding AttachedProcess.DisplayName, Mode=OneWay}" />
+
+                    <Grid Grid.Row="2" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="110" />
+                            <ColumnDefinition Width="100" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0"
+                                   Grid.Column="0"
+                                   Text="Mode"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,8,4" />
+                        <TextBlock Grid.Row="0"
+                                   Grid.Column="1"
+                                   Text="Type"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,8,4" />
+                        <TextBlock Grid.Row="0"
+                                   Grid.Column="2"
+                                   Text="Value"
+                                   FontWeight="SemiBold"
+                                   Margin="0,0,0,4" />
+
+                        <ComboBox Grid.Row="1"
+                                  Grid.Column="0"
+                                  MinHeight="32"
+                                  Margin="0,0,8,0"
+                                  ItemsSource="{Binding ScanModes}"
+                                  SelectedItem="{Binding SelectedScanMode}" />
+                        <ComboBox Grid.Row="1"
+                                  Grid.Column="1"
+                                  MinHeight="32"
+                                  Margin="0,0,8,0"
+                                  ItemsSource="{Binding ScanValueTypes}"
+                                  SelectedItem="{Binding SelectedScanValueType}" />
+                        <TextBox Grid.Row="1"
+                                 Grid.Column="2"
+                                 MinHeight="32"
+                                 Padding="8,5"
+                                 IsEnabled="{Binding IsScanValueEnabled}"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding ScanValueText, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <StackPanel Grid.Row="3"
+                                Orientation="Horizontal"
+                                Margin="0,12,0,0">
+                        <Button Content="First Scan"
+                                Command="{Binding FirstScanCommand}" />
+                        <Button Content="Next Scan"
+                                Command="{Binding NextScanCommand}" />
+                        <Button Content="Stop"
+                                Command="{Binding StopScanCommand}" />
+                    </StackPanel>
+
+                    <TextBlock Grid.Row="4"
+                               Text="{Binding ScanProgressText}"
+                               Foreground="#53616F"
+                               Margin="0,8,0,0"
+                               TextWrapping="Wrap" />
+
+                    <DataGrid Grid.Row="5"
+                              ItemsSource="{Binding ScanResults}"
+                              SelectedItem="{Binding SelectedScanResult}"
+                              Margin="0,12,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Address"
+                                                Binding="{Binding AddressDisplay}"
+                                                Width="1.6*" />
+                            <DataGridTextColumn Header="Value"
+                                                Binding="{Binding CurrentValueDisplay}"
+                                                Width="*" />
+                            <DataGridTextColumn Header="Previous"
+                                                Binding="{Binding PreviousValueDisplay}"
+                                                Width="*" />
+                            <DataGridTextColumn Header="Protection"
+                                                Binding="{Binding RegionProtectionDisplay}"
+                                                Width="1.2*" />
+                            <DataGridTextColumn Header="Type"
+                                                Binding="{Binding RegionTypeDisplay}"
+                                                Width="0.9*" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <TextBlock Grid.Row="6"
+                               Text="{Binding ScanResultCountDisplay}"
+                               HorizontalAlignment="Right"
+                               Foreground="#53616F"
+                               Margin="0,8,0,0" />
+                </Grid>
+            </GroupBox>
+
+            <GroupBox Header="Watch List" Grid.Column="2">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <DataGrid Grid.Row="0"
+                              ItemsSource="{Binding WatchEntries}"
+                              SelectedItem="{Binding SelectedWatchEntry}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Label"
+                                                Binding="{Binding Label}"
+                                                Width="1.3*" />
+                            <DataGridTextColumn Header="Address"
+                                                Binding="{Binding AddressDisplay}"
+                                                Width="1.6*" />
+                            <DataGridTextColumn Header="Type"
+                                                Binding="{Binding TypeDisplay}"
+                                                Width="0.8*" />
+                            <DataGridTextColumn Header="Value"
+                                                Binding="{Binding CurrentValueDisplay}"
+                                                Width="*" />
+                            <DataGridTextColumn Header="Status"
+                                                Binding="{Binding Status}"
+                                                Width="0.8*" />
+                            <DataGridCheckBoxColumn Header="Frozen"
+                                                    Binding="{Binding IsFrozen, Mode=OneWay}"
+                                                    IsReadOnly="True"
+                                                    Width="72" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0"
+                                   Text="Value"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0" />
+                        <TextBox Grid.Column="1"
+                                 MinHeight="32"
+                                 Padding="8,5"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding WatchEditValueText, UpdateSourceTrigger=PropertyChanged}" />
+                    </Grid>
+
+                    <WrapPanel Grid.Row="2"
+                               Margin="0,10,0,0">
+                        <Button Content="Add Selected"
+                                Command="{Binding AddSelectedScanResultToWatchCommand}" />
+                        <Button Content="Write"
+                                Command="{Binding WriteWatchValueCommand}" />
+                        <Button Content="{Binding FreezeButtonText}"
+                                Command="{Binding ToggleFreezeWatchEntryCommand}" />
+                        <Button Content="Refresh"
+                                Command="{Binding RefreshWatchListCommand}" />
+                        <Button Content="Remove"
+                                Command="{Binding RemoveSelectedWatchEntryCommand}" />
+                    </WrapPanel>
+
+                    <TextBlock Grid.Row="3"
+                               Text="{Binding WatchCountDisplay}"
+                               HorizontalAlignment="Right"
+                               Foreground="#53616F"
+                               Margin="0,8,0,0" />
+                </Grid>
+            </GroupBox>
+        </Grid>
+
+        <TextBlock Grid.Row="2"
+                   Margin="0,10,0,0"
+                   Foreground="#53616F"
+                   Text="{Binding AttachedProcess.PathDisplay}"
+                   TextTrimming="CharacterEllipsis" />
+    </Grid>
+</Window>
