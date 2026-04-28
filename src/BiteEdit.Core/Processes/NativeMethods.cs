@@ -37,4 +37,23 @@ internal static class NativeMethods
     internal static extern bool IsWow64Process(
         SafeProcessHandle process,
         [MarshalAs(UnmanagedType.Bool)] out bool wow64Process);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern nuint VirtualQueryEx(
+        SafeProcessHandle process,
+        nint address,
+        out MemoryBasicInformation buffer,
+        nuint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool ReadProcessMemory(
+        SafeProcessHandle process,
+        nint baseAddress,
+        byte[] buffer,
+        nuint size,
+        out nuint bytesRead);
+
+    [DllImport("kernel32.dll")]
+    internal static extern void GetNativeSystemInfo(out SystemInfo systemInfo);
 }

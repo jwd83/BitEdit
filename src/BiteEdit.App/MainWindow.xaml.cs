@@ -1,6 +1,8 @@
 using System.Windows;
 using BiteEdit.App.ViewModels;
+using BiteEdit.Core.Memory;
 using BiteEdit.Core.Processes;
+using BiteEdit.Core.Scans;
 
 namespace BiteEdit.App;
 
@@ -11,7 +13,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _viewModel = new MainWindowViewModel(new ProcessService());
+        _viewModel = new MainWindowViewModel(
+            new ProcessService(),
+            new ExactScanService(new MemoryMapService(), new MemoryReader()));
         DataContext = _viewModel;
     }
 
